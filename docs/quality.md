@@ -5,6 +5,9 @@ O mesmo nível para todo projeto; as ferramentas mudam por stack.
 - **Um comando:** `quality` roda checagem de formato, lint, tipos, testes e build. O CI roda exatamente esse comando.
 - **Testes observam o comportamento de fora.** Nada de testar detalhe de implementação.
 - **Tipos estritos** e nenhum código sem uso.
+- **Limites que barram, no projeto todo:** complexidade ciclomática 10, aninhamento 4, 300 linhas por arquivo, 50 por função, 4 parâmetros e até 2% de duplicação. Vale para o código, não para os testes. Exceção só pontual, com o motivo escrito ao lado.
+- **Ao criar um limite, corrija o que já passa dele**; não vale cobrar só o código novo.
+- **Antes de refatorar, escreva o teste do comportamento atual.**
 - **Formatado desde o `init`:** o projeto nasce formatado, para a primeira checagem passar.
 - **Dependências:** lockfile versionado e instalação com lockfile congelado no CI.
 - **Apps acrescentam:** testes ponta a ponta, acessibilidade e um smoke depois de cada deploy.

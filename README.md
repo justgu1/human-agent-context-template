@@ -2,6 +2,10 @@
 
 Specification-first project template designed for human and AI collaboration.
 
+## Quick start
+
+New project from this template: `node init.mjs --name <name> --profile lib-ts --description "..." --owner <user>`. It generates the project, installs, runs the quality checks and removes itself. See [docs/init.md](docs/init.md).
+
 ## Purpose
 
 This template separates:

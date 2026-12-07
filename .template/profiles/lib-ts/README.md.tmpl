@@ -1,0 +1,32 @@
+# {{name}}
+
+{{description}}
+
+Biblioteca TypeScript. Gerada pelo `init` do template; a spec do projeto fica em `.specs/` e o fluxo de trabalho em `docs/workflow.md`.
+
+## Começar
+
+```bash
+{{pm}} install
+{{pm}} run quality   # formato, lint, tipos, testes e build
+{{pm}} run dev       # build em modo watch
+```
+
+## Uso
+
+```ts
+import { createTheme } from "{{package}}";
+import "{{package}}/styles.css";
+
+const css = createTheme({ name: "claro", tokens: { surface: "oklch(98% 0 0)" } });
+```
+
+## Estrutura
+
+- `src/index.ts`: entrada pública
+- `src/theme.ts`: construtor de temas (variáveis CSS em `@layer theme`)
+- `src/styles/base.css`: base de CSS moderno (camadas, `color-scheme`, `oklch`)
+
+## Publicação
+
+Criar uma tag `vX.Y.Z` roda o workflow `Release` (precisa do segredo `NPM_TOKEN`).

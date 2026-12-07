@@ -1,0 +1,23 @@
+/* CSS moderno: camadas, color-scheme e cores em oklch. */
+@layer reset, theme, base, components;
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+}
+
+@layer base {
+  :where(:root) {
+    color-scheme: light dark;
+    --{{name}}-surface: light-dark(oklch(98% 0 0), oklch(20% 0 0));
+    --{{name}}-text: light-dark(oklch(20% 0 0), oklch(95% 0 0));
+  }
+
+  :where(body) {
+    background: var(--{{name}}-surface);
+    color: var(--{{name}}-text);
+  }
+}

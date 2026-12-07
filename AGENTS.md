@@ -1,5 +1,8 @@
 # AGENTS
 
+init:
+- new project from this template: node init.mjs, see docs/init.md
+
 load:
 - .specs/INDEX.md
 - .specs/CONTEXT.md
@@ -23,3 +26,16 @@ rules:
 
 precedence:
 contracts > rules > spec > code > docs
+flow:
+- ticket-before-work
+- spec-before-code
+- one-branch-per-ticket
+- run-quality-before-pr
+- owner-approves-spec-before-implementation
+- cleanup-worktree-and-local-branch-after-release
+- every-public-route-declares-a-rate-limit
+- see docs/security.md
+- see docs/workflow.md
+- see docs/quality.md
+- see docs/environments.md
+- never-coauthor-commits-as-agent

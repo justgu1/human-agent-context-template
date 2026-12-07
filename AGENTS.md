@@ -23,3 +23,12 @@ rules:
 
 precedence:
 contracts > rules > spec > code > docs
+flow:
+- ticket-before-work
+- spec-before-code
+- one-branch-per-ticket
+- run-quality-before-pr
+- see docs/workflow.md
+- see docs/quality.md
+- see docs/environments.md
+- never-coauthor-commits-as-agent

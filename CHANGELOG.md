@@ -23,3 +23,7 @@
 ### Security
 - security improvement
 ```
+## Unreleased
+
+- Added `init.mjs` and the `lib-ts` profile: fork, run init, get a project that passes `quality` locally.
+- Added `docs/workflow.md`, `docs/quality.md`, `docs/environments.md` and `docs/init.md`.

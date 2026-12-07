@@ -1,0 +1,9 @@
+dist
+coverage
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+docs/index.html
+docs/modules
+.template
+init.mjs

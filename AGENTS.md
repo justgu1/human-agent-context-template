@@ -1,5 +1,8 @@
 # AGENTS
 
+init:
+- new project from this template: node init.mjs, see docs/init.md
+
 load:
 - .specs/INDEX.md
 - .specs/CONTEXT.md

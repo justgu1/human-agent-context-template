@@ -87,7 +87,7 @@ const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? var
 function copyProfile(src, dest) {
   for (const entry of readdirSync(src)) {
     const from = join(src, entry);
-    let target = entry === "_gitignore" ? ".gitignore" : entry.replace(/\.tmpl$/, "");
+    let target = entry === "_gitignore" ? ".gitignore" : entry.replace(/\.tmpl$/, "").replace(/__name__/g, vars.name);
     const to = join(dest, target);
     if (statSync(from).isDirectory()) {
       mkdirSync(to, { recursive: true });
@@ -103,6 +103,9 @@ if (existsSync(join(root, "README.md"))) {
   mkdirSync(join(root, "docs"), { recursive: true });
   renameSync(join(root, "README.md"), join(root, "docs", "template.md"));
 }
+// o módulo de exemplo do template dá lugar ao do projeto
+rmSync(join(root, ".specs", "modules", "template"), { recursive: true, force: true });
+rmSync(join(root, ".specs", "work-items", "TEMPLATE-001.md"), { force: true });
 copyProfile(join(profilesDir, profile), root);
 console.log(`init: arquivos do perfil ${profile} gerados para ${vars.package}`);
 

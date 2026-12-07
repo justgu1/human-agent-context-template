@@ -1,11 +1,11 @@
-# Environments (deployed apps)
+# Ambientes (apps publicados)
 
-Applies to the app profile (libraries have no environments).
+Vale para o perfil de aplicação; bibliotecas não têm ambientes.
 
-- **One image for every environment.** Environment-specific values (environment name, public URL, third-party ids) are read at startup, never baked at build time. An endpoint (`/version`) returns the commit the image was built from.
-- **Manifests:** a `base` with what is equal and one overlay per environment with only what changes. The production overlay renders the same as before any reorganization.
-- **Staging** follows the `homolog` branch: merge publishes the image, staging runs it, end-to-end tests run against it.
-- **Production runs the image pinned by digest in the repository.** Promotion is a merge of `homolog` into `main` (merge commit): a workflow takes the tested commit, requires green CI and end-to-end tests on it, writes its digest in the production overlay, checks `/version` and smoke tests, and reverts itself if they fail.
-- **Staging is closed:** access protection in front, a test database, and a captured mailbox instead of real mail.
-- **Every system runs resilient to multiple copies** (normally one), with migrations under a lock.
-- **Telemetry:** every environment sets `service.name`, `service.namespace` and `deployment.environment.name`, so environments are separate from day one.
+- **Uma imagem para todos os ambientes.** O que depende do ambiente (nome do ambiente, endereço público, ids de terceiros) é lido na subida, nunca gravado no build. Uma rota (`/version`) devolve o commit de que a imagem veio.
+- **Manifestos:** uma `base` com o que é igual e um overlay por ambiente só com o que muda. O overlay de produção renderiza o mesmo de antes de qualquer reorganização.
+- **Homologação** segue a branch `homolog`: o merge publica a imagem, a homologação a roda e os testes ponta a ponta rodam contra ela.
+- **Produção roda a imagem fixada por digest no repositório.** A promoção é o merge de `homolog` em `main` (merge commit): um workflow pega o commit testado, exige CI e e2e verdes nele, grava o digest no overlay de produção, confere `/version` e o smoke, e se reverte sozinho se falharem.
+- **Homologação é fechada:** proteção de acesso na frente, banco de teste e caixa de e-mail capturada no lugar de e-mail real.
+- **Todo sistema aguenta várias cópias** (normalmente uma), com migrations sob trava.
+- **Telemetria:** cada ambiente define `service.name`, `service.namespace` e `deployment.environment.name`, para os ambientes nascerem separados.

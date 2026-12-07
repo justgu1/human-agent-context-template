@@ -1,13 +1,13 @@
-# Workflow
+# Fluxo de trabalho
 
-One path for every change, for humans and agents.
+Um caminho único para toda mudança, para pessoas e agentes.
 
-1. **Spec first.** Behavior lives in `.specs/`. Change the spec before the code.
-2. **Ticket first.** Every piece of work has an issue before it starts, in the project board. Status: `Todo` when created, `In Progress` when started, `In Review` when the PR opens, `Done` when closed.
-3. **Isolated branch.** One worktree/branch per ticket. Trivial changes can share one PR; bigger work is an epic with one commit per sub-issue.
-4. **Test locally.** `npm run quality` must pass (format, lint, types, tests, build). Ask the owner to approve what they can see before opening the PR; if it changes after approval, ask again.
-5. **PR.** Reference the ticket (`Closes #n`). CI must be green.
-6. **Staging, then production.** For deployed apps, merge to the staging branch is automatic after CI and local approval; only the merge to production is the owner's. See [environments](environments.md).
-7. **Document.** Update specs, docs and `CHANGELOG.md` in the same PR.
+1. **Spec primeiro.** O comportamento mora em `.specs/`. Mude a spec antes do código.
+2. **Ticket primeiro.** Todo trabalho tem uma issue antes de começar, no quadro do projeto. Status: `Todo` ao criar, `In Progress` ao começar, `In Review` ao abrir o PR, `Done` ao fechar.
+3. **Branch isolada.** Uma worktree/branch por ticket. Mudanças triviais podem dividir um PR; trabalho maior é um épico, com um commit por sub-issue.
+4. **Teste local.** `npm run quality` precisa passar (formato, lint, tipos, testes e build). Peça ao dono para aprovar o que ele consegue ver antes de abrir o PR; se mudar depois da aprovação, peça de novo.
+5. **PR.** Cite o ticket (`Closes #n`). O CI precisa estar verde.
+6. **Homologação e produção.** Em apps publicados, o merge em homologação é automático depois do CI e da aprovação local; só o merge para produção é do dono. Veja [ambientes](environments.md).
+7. **Documente.** Atualize specs, docs e `CHANGELOG.md` no mesmo PR.
 
-Agents: never add yourself as co-author in commits or PR text. Keep secrets out of the repo, tickets and logs.
+Agentes: nunca se coloquem como coautores em commits ou textos de PR. Segredos não entram no repositório, nos tickets nem nos logs. Rode os comandos no ambiente onde a pasta vive (por exemplo, dentro do WSL), não por caminho de rede.

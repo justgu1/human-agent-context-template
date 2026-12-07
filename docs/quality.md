@@ -1,11 +1,11 @@
-# Quality standard
+# Padrão de qualidade
 
-The same bar for every project; the tools change per stack.
+O mesmo nível para todo projeto; as ferramentas mudam por stack.
 
-- **One command:** `quality` runs format check, lint, typecheck, unit tests and build. CI runs exactly that command.
-- **Tests observe behavior from the outside.** No tests of implementation details.
-- **Strict types** and no unused code.
-- **Format on init:** the project starts formatted so the first check passes.
-- **Dependencies:** lockfile committed, installed with the frozen lockfile in CI.
-- **Apps add:** end-to-end tests, accessibility checks, and a smoke test after each deploy.
-- **Libraries add:** type declarations in the package, an `exports` map, and a tag-driven release with provenance.
+- **Um comando:** `quality` roda checagem de formato, lint, tipos, testes e build. O CI roda exatamente esse comando.
+- **Testes observam o comportamento de fora.** Nada de testar detalhe de implementação.
+- **Tipos estritos** e nenhum código sem uso.
+- **Formatado desde o `init`:** o projeto nasce formatado, para a primeira checagem passar.
+- **Dependências:** lockfile versionado e instalação com lockfile congelado no CI.
+- **Apps acrescentam:** testes ponta a ponta, acessibilidade e um smoke depois de cada deploy.
+- **Bibliotecas acrescentam:** declarações de tipo no pacote, mapa `exports` e publicação por tag, com proveniência.

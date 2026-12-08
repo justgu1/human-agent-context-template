@@ -105,8 +105,32 @@ def linha(titulo, expr, unidade=None, legenda="", **kw):
     return painel("timeseries", titulo, [alvo(expr, legenda)], unidade=unidade, **kw)
 
 
-def numero(titulo, expr, unidade=None, legenda="{{service_name}}", w=6, h=6, **kw):
+def cores(base, *degraus):
+    """Cor por faixa: `base` vale abaixo do primeiro degrau; cada degrau é (valor, cor)."""
+    passos = [{"color": base, "value": None}] + [{"color": cor, "value": valor} for valor, cor in degraus]
+    return {"color": {"mode": "thresholds"}, "thresholds": {"mode": "absolute", "steps": passos}}
+
+
+# sem faixa definida, o número não pode sair verde por padrão
+SEM_JULGAMENTO = {"color": {"mode": "fixed", "fixedColor": "text"}}
+NO_AR = {**cores("red", (1, "green")), "mappings": [{"type": "value", "options": {
+    "0": {"text": "FORA", "color": "red"}, "1": {"text": "no ar", "color": "green"}}}]}
+ORCAMENTO = {**cores("red", (0, "orange"), (0.25, "green")), "mappings": [{"type": "range", "options": {
+    "from": -1e12, "to": -0.000001, "result": {"text": "meta perdida", "color": "red"}}}]}
+DISPONIVEL = cores("red", (0.995, "green"))
+RAPIDAS = cores("red", (0.95, "green"))
+SINAL = cores("green", (600, "red"))
+
+
+def vazio(texto, p):
+    """O que mostrar quando a consulta não devolve nada."""
+    p["fieldConfig"]["defaults"]["noValue"] = texto
+    return p
+
+
+def numero(titulo, expr, unidade=None, legenda="{{service_name}}", w=6, h=6, estilo=SEM_JULGAMENTO, **kw):
     p = painel("stat", titulo, [alvo(expr, legenda, instant=True, range=False)], w=w, h=h, unidade=unidade, **kw)
+    p["fieldConfig"]["defaults"].update(estilo)
     p["options"] = {"reduceOptions": {"calcs": ["lastNotNull"]}, "textMode": "value_and_name"}
     return p
 
@@ -176,15 +200,25 @@ def empresa(env):
         "stateFilter": {"firing": True, "pending": True},
         "viewMode": "list",
     }
+    replicas = tabela(
+        "Réplicas indisponíveis por app (0 é o normal)",
+        f'sort_desc(max by (deployment) (kube_deployment_status_replicas_unavailable{{namespace="{ns}"}}))', h=10)
+    replicas["fieldConfig"]["overrides"] = [{
+        "matcher": {"id": "byName", "options": "Value"},
+        "properties": [
+            {"id": "displayName", "value": "indisponíveis"},
+            {"id": "custom.cellOptions", "value": {"type": "color-background"}},
+            {"id": "color", "value": {"mode": "thresholds"}},
+            {"id": "thresholds", "value": cores("green", (1, "red"))["thresholds"]},
+        ],
+    }]
     return dashboard(env, "empresa", "1 Empresa", [
         alertas,
-        tabela("Apps degradados (réplicas indisponíveis)",
-               f'max by (namespace, deployment) (kube_deployment_status_replicas_unavailable{{namespace="{ns}"}}) > 0',
-               h=10, descricao="Vazio quando tudo está disponível."),
-        numero("Sonda: no ar", f'probe_success{{deployment_environment_name="{env}"}}', w=8, legenda="{{instance}}"),
-        numero("Orçamento de erro: disponibilidade (30 d)", orcamento(disponibilidade(env), 0.995), "percentunit", w=8,
+        replicas,
+        numero("Sonda: no ar", f'probe_success{{deployment_environment_name="{env}"}}', w=8, legenda="{{instance}}", estilo=NO_AR),
+        numero("Orçamento de erro: disponibilidade (30 d)", orcamento(disponibilidade(env), 0.995), "percentunit", w=8, estilo=ORCAMENTO,
                descricao="Quanto resta do orçamento. Abaixo de zero, a meta de 99,5% foi perdida."),
-        numero("Orçamento de erro: latência (30 d)", orcamento(rapidas(env), 0.95), "percentunit", w=8,
+        numero("Orçamento de erro: latência (30 d)", orcamento(rapidas(env), 0.95), "percentunit", w=8, estilo=ORCAMENTO,
                descricao="Quanto resta do orçamento de 5% de páginas acima de 1 s."),
     ], filtros=False)
 
@@ -193,8 +227,8 @@ def cliente(env):
     por = "customer_id, service_namespace, service_name"
     volume = f"sum by ({por}) (rate(http_server_request_duration_seconds_count{{{http(env)}}}[$__rate_interval]))"
     return dashboard(env, "cliente", "2 Cliente e projeto", [
-        numero("Disponibilidade (30 d)", disponibilidade(env), "percentunit", w=12),
-        numero("Páginas em até 1 s (30 d)", rapidas(env), "percentunit", w=12),
+        numero("Disponibilidade (30 d)", disponibilidade(env), "percentunit", w=12, estilo=DISPONIVEL),
+        numero("Páginas em até 1 s (30 d)", rapidas(env), "percentunit", w=12, estilo=RAPIDAS),
         linha("Volume (pedidos/s)", volume, "reqps", "{{customer_id}}/{{service_name}}"),
         linha("Erros 5xx", taxa_erro(env, por), "percentunit", "{{customer_id}}/{{service_name}}"),
         linha("Latência p95", quantil(env, 0.95), "s", "{{service_name}}", w=24),
@@ -225,12 +259,14 @@ def servico(env):
         linha("Erros 5xx", taxa_erro(env, "service_name"), "percentunit", "{{service_name}}"),
         quantis,
         linha("Pedidos/s", total, "reqps", "{{service_name}}"),
-        linha("Contatos por resultado",
-              f"sum by (result) (increase(app_contact_submissions_total{{{filtro(env)}}}[$__rate_interval]))",
-              legenda="{{result}}"),
-        linha("Recusas pelo limite, por rota",
-              f"sum by (route) (increase(app_ratelimit_blocked_total{{{filtro(env)}}}[$__rate_interval]))",
-              legenda="{{route}}"),
+        vazio("nenhum contato no período", linha(
+            "Contatos por resultado",
+            f"sum by (result) (increase(app_contact_submissions_total{{{filtro(env)}}}[$__rate_interval]))",
+            legenda="{{result}}")),
+        vazio("nenhuma recusa", linha(
+            "Recusas pelo limite, por rota",
+            f"sum by (route) (increase(app_ratelimit_blocked_total{{{filtro(env)}}}[$__rate_interval]))",
+            legenda="{{route}}")),
         visitantes,
         por_visitante,
         linha("Event loop p99", f"max by (service_name) (nodejs_eventloop_delay_p99_seconds{{{filtro(env)}}})", "s", "{{service_name}}"),
@@ -256,9 +292,10 @@ def infraestrutura(env):
               f"sum by (pod) (rate(container_cpu_cfs_throttled_periods_total{{{pods}}}[$__rate_interval])) / sum by (pod) (rate(container_cpu_cfs_periods_total{{{pods}}}[$__rate_interval]))",
               "percentunit", "{{pod}}"),
         linha("Memória em relação ao limite", f"{uso} / on (pod, container) {limite}", "percentunit", "{{pod}}"),
-        linha("Reinícios na última hora",
-              f'sum by (pod) (increase(kube_pod_container_status_restarts_total{{namespace="{ns}"}}[1h])) > 0',
-              legenda="{{pod}}", descricao="Vazio quando nada reiniciou."),
+        vazio("nenhum reinício", linha(
+            "Reinícios na última hora",
+            f'sum by (pod) (increase(kube_pod_container_status_restarts_total{{namespace="{ns}"}}[1h])) > 0',
+            legenda="{{pod}}", descricao="Vazio quando nada reiniciou.")),
     ], filtros=False)
 
 
@@ -270,13 +307,16 @@ def dependencias(env):
                 f"(rate(dependencias_duration_seconds_bucket{{{sel}, {extra}}}[$__rate_interval])))")
 
     def falhas(extra):
-        return (f'sum by (span_name) (increase(dependencias_calls_total{{{sel}, {extra}, status_code="STATUS_CODE_ERROR"}}[$__rate_interval]))')
+        # zero quando houve chamada e nenhuma falhou; "sem chamadas" quando nada foi chamado
+        todas = f"sum by (span_name) (increase(dependencias_calls_total{{{sel}, {extra}}}[$__rate_interval]))"
+        erros = f'sum by (span_name) (increase(dependencias_calls_total{{{sel}, {extra}, status_code="STATUS_CODE_ERROR"}}[$__rate_interval]))'
+        return f"{erros} or {todas} * 0"
 
     blocos = []
     for nome, extra in (("Banco", 'db_system_name="postgresql"'), ("Redis", 'db_system_name="redis"'), ("SMTP", 'span_name="smtp.send"')):
         blocos.append(linha(f"{nome}: duração p95", p95(extra), "s", "{{span_name}}"))
-        blocos.append(linha(f"{nome}: falhas", falhas(extra), legenda="{{span_name}}",
-                            descricao="Vazio quando nada falhou."))
+        blocos.append(vazio("sem chamadas no período", linha(
+            f"{nome}: falhas", falhas(extra), legenda="{{span_name}}", descricao="Zero é o normal.")))
     blocos.append(linha("Conexões do pool do banco",
                         f"sum by (service_name, db_client_connection_state) (db_client_connection_count{{{sel}}})",
                         legenda="{{service_name}} {{db_client_connection_state}}"))
@@ -285,15 +325,20 @@ def dependencias(env):
     return dashboard(env, "dependencias", "5 Dependências", blocos)
 
 
+def ate_cem(p):
+    p["fieldConfig"]["defaults"].update({"max": 1})
+    return p
+
+
 def painel_slo(env):
     erro = f"1 - ({disponibilidade(env, '1h')})"
     return dashboard(env, "slo", "6 SLO e orçamento de erro", [
-        numero("Disponibilidade (30 d, meta 99,5%)", disponibilidade(env), "percentunit", w=12),
-        numero("Páginas em até 1 s (30 d, meta 95%)", rapidas(env), "percentunit", w=12),
-        numero("Orçamento restante: disponibilidade", orcamento(disponibilidade(env), 0.995), "percentunit", w=12),
-        numero("Orçamento restante: latência", orcamento(rapidas(env), 0.95), "percentunit", w=12),
-        linha("Disponibilidade por hora", disponibilidade(env, "1h"), "percentunit", "{{service_name}}"),
-        linha("Páginas rápidas por hora", rapidas(env, "1h"), "percentunit", "{{service_name}}"),
+        numero("Disponibilidade (30 d, meta 99,5%)", disponibilidade(env), "percentunit", w=12, estilo=DISPONIVEL),
+        numero("Páginas em até 1 s (30 d, meta 95%)", rapidas(env), "percentunit", w=12, estilo=RAPIDAS),
+        numero("Orçamento restante: disponibilidade", orcamento(disponibilidade(env), 0.995), "percentunit", w=12, estilo=ORCAMENTO),
+        numero("Orçamento restante: latência", orcamento(rapidas(env), 0.95), "percentunit", w=12, estilo=ORCAMENTO),
+        ate_cem(linha("Disponibilidade por hora", disponibilidade(env, "1h"), "percentunit", "{{service_name}}")),
+        ate_cem(linha("Páginas rápidas por hora", rapidas(env, "1h"), "percentunit", "{{service_name}}")),
         linha("Velocidade de consumo do orçamento (1 h)", f"({erro}) / 0.005", None, "{{service_name}}", w=24,
               descricao="1 consome o orçamento exatamente em 30 dias. Metas provisórias; revisar com 30 dias de histórico."),
     ], filtros=False)
@@ -303,7 +348,7 @@ def telemetria(env):
     sel = f'deployment_environment_name="{env}"'
     idade = f"time() - max by (service_name) (max_over_time(timestamp(v8js_memory_heap_used_bytes{{{sel}}})[7d:1m]))"
     return dashboard(env, "telemetria", "7 A própria telemetria", [
-        numero("Tempo desde o último sinal, por serviço", idade, "s", w=24),
+        numero("Tempo desde o último sinal, por serviço", idade, "s", w=24, estilo=SINAL),
         linha("Spans aceitos e recusados (/s)", "sum(rate(otelcol_receiver_accepted_spans[$__rate_interval]))", legenda="aceitos"),
         linha("Pontos de métrica aceitos (/s)", "sum(rate(otelcol_receiver_accepted_metric_points[$__rate_interval]))", legenda="aceitos"),
         linha("Recusados na entrada",

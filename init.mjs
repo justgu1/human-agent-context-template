@@ -10,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import {
   cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync,
-  statSync, writeFileSync, renameSync,
+  statSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +80,7 @@ const vars = {
   owner,
   repo: owner ? `${owner}/${name}` : name,
   pm,
+  ciInstall: pm === "npm" ? "npm ci" : `${pm} install --frozen-lockfile`,
   year: String(new Date().getFullYear()),
 };
 const fill = (text) => text.replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? vars[k] : m));
@@ -98,10 +99,9 @@ function copyProfile(src, dest) {
   }
 }
 
-// o README do template vira documento; o do projeto ocupa a raiz
-if (existsSync(join(root, "README.md"))) {
-  mkdirSync(join(root, "docs"), { recursive: true });
-  renameSync(join(root, "README.md"), join(root, "docs", "template.md"));
+// a documentação do próprio template não vai para o projeto
+for (const path of ["README.md", "docs/README.md", "docs/index.html", "docs/modules"]) {
+  rmSync(join(root, path), { recursive: true, force: true });
 }
 // o módulo de exemplo do template dá lugar ao do projeto
 rmSync(join(root, ".specs", "modules", "template"), { recursive: true, force: true });

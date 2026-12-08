@@ -37,9 +37,33 @@ def http(env, extra=""):
     return filtro(env, 'http_route!="/version"' + (f", {extra}" if extra else ""))
 
 
+def delta(serie, janela):
+    """Quanto um contador andou, contando a série que acabou de nascer."""
+    return f"(({serie} - {serie} offset {janela}) or {serie})"
+
+
+def novos(serie):
+    """O que um contador andou em cada intervalo do gráfico. `rate` e `increase`
+    dão zero para a primeira ocorrência, justo a que mais importa em site pequeno."""
+    return f"clamp_min({delta(serie, '$__interval')}, 0)"
+
+
+def pedidos(env, por, extra=""):
+    return f"sum by ({por}) ({novos(f'http_server_request_duration_seconds_count{{{http(env, extra)}}}')})"
+
+
+def volume(env, por):
+    return f"{pedidos(env, por)} / ($__interval_ms / 1000)"
+
+
+def com_rota(expr):
+    """Pedido sem rota (arquivo estático) ganha nome na legenda."""
+    return f'label_replace({expr}, "http_route", "sem rota", "http_route", "")'
+
+
 def taxa_erro(env, por):
-    total = f"sum by ({por}) (rate(http_server_request_duration_seconds_count{{{http(env)}}}[$__rate_interval]))"
-    erros = f"sum by ({por}) (rate(http_server_request_duration_seconds_count{{{http(env, CINCO_XX)}}}[$__rate_interval]))"
+    total = pedidos(env, por)
+    erros = pedidos(env, por, CINCO_XX)
     # zero só quando houve pedido; sem pedido, "sem dados"
     return f"({erros} or {total} * 0) / ({total} > 0)"
 
@@ -47,11 +71,12 @@ def taxa_erro(env, por):
 CINCO_XX = 'http_response_status_code=~"5.."'
 
 
+def histograma(q, serie, por):
+    return f"histogram_quantile({q}, sum by (le, {por}) ({novos(serie)}))"
+
+
 def quantil(env, q, por="service_name"):
-    return (
-        f"histogram_quantile({q}, sum by (le, {por}) "
-        f"(rate(http_server_request_duration_seconds_bucket{{{http(env)}}}[$__rate_interval])))"
-    )
+    return histograma(q, f"http_server_request_duration_seconds_bucket{{{http(env)}}}", por)
 
 
 def slo(env, janela, nome):
@@ -103,6 +128,17 @@ def painel(tipo, titulo, alvos, w=12, h=8, unidade=None, fonte=PROM, descricao="
 
 def linha(titulo, expr, unidade=None, legenda="", **kw):
     return painel("timeseries", titulo, [alvo(expr, legenda)], unidade=unidade, **kw)
+
+
+def por_intervalo(p, barras=False):
+    """Um ponto a cada 5 min ou mais, sempre visível: o tráfego é esparso."""
+    p["interval"] = "5m"
+    custom = {"showPoints": "always"}
+    if barras:
+        custom.update({"drawStyle": "bars", "fillOpacity": 60, "axisSoftMax": 1})
+        p["fieldConfig"]["defaults"]["decimals"] = 0
+    p["fieldConfig"]["defaults"].update({"custom": custom, "min": 0})
+    return p
 
 
 def cores(base, *degraus):
@@ -225,52 +261,65 @@ def empresa(env):
 
 def cliente(env):
     por = "customer_id, service_namespace, service_name"
-    volume = f"sum by ({por}) (rate(http_server_request_duration_seconds_count{{{http(env)}}}[$__rate_interval]))"
     return dashboard(env, "cliente", "2 Cliente e projeto", [
         numero("Disponibilidade (30 d)", disponibilidade(env), "percentunit", w=12, estilo=DISPONIVEL),
         numero("Páginas em até 1 s (30 d)", rapidas(env), "percentunit", w=12, estilo=RAPIDAS),
-        linha("Volume (pedidos/s)", volume, "reqps", "{{customer_id}}/{{service_name}}"),
-        linha("Erros 5xx", taxa_erro(env, por), "percentunit", "{{customer_id}}/{{service_name}}"),
-        linha("Latência p95", quantil(env, 0.95), "s", "{{service_name}}", w=24),
+        por_intervalo(linha("Volume (pedidos/s)", volume(env, por), "reqps", "{{customer_id}}/{{service_name}}")),
+        ate_cem(por_intervalo(linha("Erros 5xx", taxa_erro(env, por), "percentunit", "{{customer_id}}/{{service_name}}"))),
+        por_intervalo(linha("Latência p95", quantil(env, 0.95), "s", "{{service_name}}", w=24)),
     ])
 
 
 def servico(env):
     ns = NAMESPACES[env]
     logs = f'{{namespace="{ns}", service_name=~"$servico"}} |= "ratelimit bloqueado" | json'
-    total = f"sum by (service_name) (rate(http_server_request_duration_seconds_count{{{http(env)}}}[$__rate_interval]))"
     quantis = painel("timeseries", "Latência", [
         alvo(quantil(env, q), f"{{{{service_name}}}} p{int(q * 100)}") for q in (0.5, 0.95, 0.99)
     ], unidade="s")
-    traces = painel("table", "Traces lentos (> 1 s) ou com erro", [{
+    # o envio em segundo plano não é um pedido de visitante: só entra se falhar
+    traces = painel("table", "Pedidos mais lentos (> 1 s) ou com erro", [{
         "datasource": TEMPO, "queryType": "traceql", "tableType": "traces", "limit": 20,
-        "query": f'{{resource.deployment.environment.name="{env}" && resource.service.name=~"$servico" && (status=error || duration>1s)}}',
-    }], w=24, h=9, fonte=TEMPO)
+        "query": f'{{resource.deployment.environment.name="{env}" && resource.service.name=~"$servico" && (status=error || (kind=server && duration>1s))}}',
+    }], w=24, h=9, fonte=TEMPO, descricao="Do mais demorado para o mais rápido. Clique no identificador para ver os passos.")
+    traces["transformations"] = [{"id": "sortBy", "options": {"sort": [{"field": "Duration", "desc": True}]}}]
+    por_rota = por_intervalo(linha("Latência p95 por rota", com_rota(quantil(env, 0.95, "http_route")), "s", "{{http_route}}"))
+    entrega = f"app_contact_delivery_duration_seconds_bucket{{{filtro(env)}}}"
     visitantes = painel("stat", "Visitantes diferentes bloqueados no período", [
         alvo(f'count(sum by (visitor) (count_over_time({logs} [$__range])))', "visitantes", fonte=LOKI, queryType="instant")
-    ], w=6, h=8, fonte=LOKI, descricao="Para distinguir uma pessoa insistente de muitas.")
+    ], w=8, h=8, fonte=LOKI, descricao="Para distinguir uma pessoa insistente de muitas.")
+    visitantes["fieldConfig"]["defaults"].update(SEM_JULGAMENTO)
+    vazio("nenhum bloqueio", visitantes)
     por_visitante = painel("table", "Bloqueios registrados por visitante e rota", [
         alvo(f'sum by (visitor, route) (count_over_time({logs} [$__range]))', fonte=LOKI, queryType="instant")
-    ], w=6, h=8, fonte=LOKI, descricao="Uma linha de log por janela bloqueada; o identificador é o começo de um hash.")
+    ], w=16, h=8, fonte=LOKI, descricao="Uma linha de log por janela bloqueada; o identificador é o começo de um hash.")
+    vazio("nenhum bloqueio", por_visitante)
     return dashboard(env, "servico", "3 Serviço", [
-        linha("Pedidos/s por rota",
-              f"sum by (http_route) (rate(http_server_request_duration_seconds_count{{{http(env)}}}[$__rate_interval]))",
-              "reqps", "{{http_route}}"),
-        linha("Erros 5xx", taxa_erro(env, "service_name"), "percentunit", "{{service_name}}"),
-        quantis,
-        linha("Pedidos/s", total, "reqps", "{{service_name}}"),
-        vazio("nenhum contato no período", linha(
+        por_intervalo(quantis),
+        por_rota,
+        traces,
+        por_intervalo(linha("Pedidos/s por rota", com_rota(volume(env, "http_route")), "reqps", "{{http_route}}")),
+        ate_cem(por_intervalo(linha("Erros 5xx", taxa_erro(env, "service_name"), "percentunit", "{{service_name}}"))),
+        vazio("nenhum contato no período", por_intervalo(linha(
             "Contatos por resultado",
-            f"sum by (result) (increase(app_contact_submissions_total{{{filtro(env)}}}[$__rate_interval]))",
-            legenda="{{result}}")),
-        vazio("nenhuma recusa", linha(
+            f"sum by (result) ({novos(f'app_contact_submissions_total{{{filtro(env)}}}')}) > 0",
+            legenda="{{result}}", descricao="sent: e-mail entregue; retry: falhou e será reenviado; failed: desistiu; discarded: robô."),
+            barras=True)),
+        vazio("nenhum e-mail enviado no período", por_intervalo(linha(
+            "Tempo até o e-mail sair (p95)", histograma(0.95, entrega, "service_name"), "s", "{{service_name}}",
+            descricao="Do recebimento do contato à entrega ao servidor de e-mail."))),
+        vazio("a fila ainda não reportou", por_intervalo(linha("Contatos esperando envio",
+                            f"max by (service_name) (app_contact_pending{{{filtro(env)}}})",
+                            legenda="{{service_name}}", descricao="Zero é o normal."))),
+        vazio("a fila ainda não reportou", por_intervalo(linha("Espera do contato mais antigo na fila",
+                            f"max by (service_name) (app_contact_pending_age_seconds{{{filtro(env)}}})",
+                            "s", "{{service_name}}", descricao="Acima de 10 min há alerta."))),
+        vazio("nenhuma recusa", por_intervalo(linha(
             "Recusas pelo limite, por rota",
-            f"sum by (route) (increase(app_ratelimit_blocked_total{{{filtro(env)}}}[$__rate_interval]))",
-            legenda="{{route}}")),
+            f"sum by (route) ({novos(f'app_ratelimit_blocked_total{{{filtro(env)}}}')}) > 0",
+            legenda="{{route}}"), barras=True)),
+        linha("Event loop p99", f"max by (service_name) (nodejs_eventloop_delay_p99_seconds{{{filtro(env)}}})", "s", "{{service_name}}"),
         visitantes,
         por_visitante,
-        linha("Event loop p99", f"max by (service_name) (nodejs_eventloop_delay_p99_seconds{{{filtro(env)}}})", "s", "{{service_name}}"),
-        traces,
     ])
 
 
@@ -303,20 +352,21 @@ def dependencias(env):
     sel = filtro(env)
 
     def p95(extra):
-        return (f"histogram_quantile(0.95, sum by (le, span_name) "
-                f"(rate(dependencias_duration_seconds_bucket{{{sel}, {extra}}}[$__rate_interval])))")
+        return histograma(0.95, f"dependencias_duration_seconds_bucket{{{sel}, {extra}}}", "span_name")
 
     def falhas(extra):
         # zero quando houve chamada e nenhuma falhou; "sem chamadas" quando nada foi chamado
-        todas = f"sum by (span_name) (increase(dependencias_calls_total{{{sel}, {extra}}}[$__rate_interval]))"
-        erros = f'sum by (span_name) (increase(dependencias_calls_total{{{sel}, {extra}, status_code="STATUS_CODE_ERROR"}}[$__rate_interval]))'
+        chamadas = f"dependencias_calls_total{{{sel}, {extra}}}"
+        com_erro = f'dependencias_calls_total{{{sel}, {extra}, status_code="STATUS_CODE_ERROR"}}'
+        todas = f"sum by (span_name) ({novos(chamadas)})"
+        erros = f"sum by (span_name) ({novos(com_erro)})"
         return f"{erros} or {todas} * 0"
 
     blocos = []
     for nome, extra in (("Banco", 'db_system_name="postgresql"'), ("Redis", 'db_system_name="redis"'), ("SMTP", 'span_name="smtp.send"')):
-        blocos.append(linha(f"{nome}: duração p95", p95(extra), "s", "{{span_name}}"))
-        blocos.append(vazio("sem chamadas no período", linha(
-            f"{nome}: falhas", falhas(extra), legenda="{{span_name}}", descricao="Zero é o normal.")))
+        blocos.append(por_intervalo(linha(f"{nome}: duração p95", p95(extra), "s", "{{span_name}}")))
+        blocos.append(vazio("sem chamadas no período", por_intervalo(linha(
+            f"{nome}: falhas", falhas(extra), legenda="{{span_name}}", descricao="Zero é o normal."), barras=True)))
     blocos.append(linha("Conexões do pool do banco",
                         f"sum by (service_name, db_client_connection_state) (db_client_connection_count{{{sel}}})",
                         legenda="{{service_name}} {{db_client_connection_state}}"))
@@ -412,11 +462,6 @@ def regra(env, chave, titulo, expr, op, limite, *, por="5m", severidade="aviso",
     }
 
 
-def delta(serie, janela):
-    """Quanto um contador andou, contando a série que acabou de nascer."""
-    return f"(({serie} - {serie} offset {janela}) or {serie})"
-
-
 def regras(env, ids):
     sel = f'deployment_environment_name="{env}"'
     chaves = "(service_name, deployment_environment_name)"
@@ -430,7 +475,10 @@ def regras(env, ids):
         e = f"sum by {chaves} (sum_over_time(slo:erros:inc1m{{{sel}}}[{janela}]))"
         return f"((({e}) or ({t}) * 0) / ({t} > 0)) / 0.005"
 
-    contato = f'app_contact_submissions_total{{{sel}, result="failed"}}'
+    contato = f'app_contact_submissions_total{{{sel}, result=~"failed|retry"}}'
+    formulario = f'{sel}, http_route="/api/contact", http_request_method="POST"'
+    envios = f"http_server_request_duration_seconds_count{{{formulario}}}"
+    envios_rapidos = f'http_server_request_duration_seconds_bucket{{{formulario}, le="5"}}'
     bloqueios = f"app_ratelimit_blocked_total{{{sel}}}"
     sinal = f"v8js_memory_heap_used_bytes{{{sel}}}"
     ns = NAMESPACES[env]
@@ -454,7 +502,18 @@ def regras(env, ids):
               com_versao(f"sum by {chaves} {delta(contato, '15m')}"),
               "gt", 0, por="0s", severidade="pagina", painel_ref=("obs-servico", ids["contatos"]),
               impacto="Mensagens de visitantes não estão sendo entregues.", limite_texto="nenhuma falha em 15 min",
-              passo="Ver o trace do contato com erro (banco ou SMTP); a mensagem pode estar gravada no banco."),
+              passo="Ver o trace do envio com erro (contact.deliver); a mensagem fica gravada e é reenviada."),
+        regra(env, "contato-parado", "Contato esperando envio há muito tempo",
+              com_versao(f"max by {chaves} (app_contact_pending_age_seconds{{{sel}}})"),
+              "gt", 600, por="5m", severidade="pagina", painel_ref=("obs-servico", ids["fila"]),
+              impacto="Há mensagem de visitante guardada que ainda não chegou por e-mail.", limite_texto="10 minutos",
+              formato="{{ humanizeDuration $values.A.Value }}",
+              passo="Ver os logs de envio do app e o servidor de e-mail."),
+        regra(env, "contato-lento", "Formulário de contato lento",
+              com_versao(f"sum by {chaves} {delta(envios, '15m')} - sum by {chaves} {delta(envios_rapidos, '15m')}"),
+              "gt", 0, por="0s", painel_ref=("obs-servico", ids["latencia_rota"]),
+              impacto="Um visitante esperou mais de 5 s para enviar o formulário.", limite_texto="nenhum envio acima de 5 s em 15 min",
+              passo="Abrir os pedidos mais lentos no painel de serviço e ver onde o tempo foi gasto."),
         regra(env, "consumo-orcamento", "Orçamento de erro sendo consumido rápido",
               com_versao(f"({consumo('1h')} > 14.4) and ({consumo('6h')} > 6) and (sum by {chaves} (sum_over_time(slo:requisicoes:inc1m{{{sel}}}[1h])) >= 50)"),
               "gt", 0, por="5m", painel_ref=("obs-slo", ids["consumo"]),
@@ -528,6 +587,8 @@ def main():
             "erros": id_de(feitos["servico"], "Erros 5xx"),
             "latencia": id_de(feitos["servico"], "Latência"),
             "contatos": id_de(feitos["servico"], "Contatos por resultado"),
+            "fila": id_de(feitos["servico"], "Espera do contato mais antigo na fila"),
+            "latencia_rota": id_de(feitos["servico"], "Latência p95 por rota"),
             "bloqueios": id_de(feitos["servico"], "Recusas pelo limite, por rota"),
             "visitantes": id_de(feitos["servico"], "Visitantes diferentes bloqueados no período"),
             "consumo": id_de(feitos["slo"], "Velocidade de consumo do orçamento (1 h)"),

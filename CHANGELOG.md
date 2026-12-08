@@ -31,6 +31,7 @@
 ## [Unreleased]
 
 ### Added
+- Painéis, SLO, sondas e alertas como código (`.template/addons/observability-platform`)
 - Base de OpenTelemetry para app Node (`.template/addons/otel-node`) e guia `docs/observability.md`
 
 ### Changed

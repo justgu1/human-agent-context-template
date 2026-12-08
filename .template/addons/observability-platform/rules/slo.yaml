@@ -1,0 +1,55 @@
+# Séries que os painéis, o SLO e os alertas usam.
+# Os incrementos por minuto contam também a série que acabou de nascer: com pouco
+# tráfego, o primeiro erro de uma cópia nova não pode se perder.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slo-apps
+  namespace: telemetry
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: slo-incrementos
+      interval: 1m
+      rules:
+        - record: slo:requisicoes:inc1m
+          expr: |
+            sum by (customer_id, service_namespace, service_name, deployment_environment_name) (
+              (http_server_request_duration_seconds_count{http_route!="/version"}
+                - http_server_request_duration_seconds_count{http_route!="/version"} offset 1m)
+              or http_server_request_duration_seconds_count{http_route!="/version"}
+            )
+        - record: slo:erros:inc1m
+          expr: |
+            sum by (customer_id, service_namespace, service_name, deployment_environment_name) (
+              (http_server_request_duration_seconds_count{http_route!="/version", http_response_status_code=~"5.."}
+                - http_server_request_duration_seconds_count{http_route!="/version", http_response_status_code=~"5.."} offset 1m)
+              or http_server_request_duration_seconds_count{http_route!="/version", http_response_status_code=~"5.."}
+            )
+        # páginas: o que o visitante abre, sem API, arquivos e verificações
+        - record: slo:paginas:inc1m
+          expr: |
+            sum by (customer_id, service_namespace, service_name, deployment_environment_name) (
+              (http_server_request_duration_seconds_count{http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"}
+                - http_server_request_duration_seconds_count{http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"} offset 1m)
+              or http_server_request_duration_seconds_count{http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"}
+            )
+        - record: slo:paginas_rapidas:inc1m
+          expr: |
+            sum by (customer_id, service_namespace, service_name, deployment_environment_name) (
+              (http_server_request_duration_seconds_bucket{le="1", http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"}
+                - http_server_request_duration_seconds_bucket{le="1", http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"} offset 1m)
+              or http_server_request_duration_seconds_bucket{le="1", http_request_method="GET", http_route!~"/version|/robots.txt|/sitemap.*|/api/.*|/cv/.*"}
+            )
+    - name: versoes
+      interval: 1m
+      rules:
+        # última versão conhecida de cada serviço, para o texto dos alertas
+        - record: app:versao:info
+          expr: |
+            topk by (service_name, deployment_environment_name) (1,
+              max by (service_name, deployment_environment_name, service_version) (
+                max_over_time(timestamp(v8js_memory_heap_used_bytes{v8js_heap_space_name="old_space"})[1d:5m])
+              )
+            ) * 0 + 1

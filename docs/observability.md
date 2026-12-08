@@ -27,3 +27,7 @@ Nome, e-mail, mensagem, IP, user agent, cookies, query string, corpo e parâmetr
 - Os testes e a prova da imagem passam.
 - Em homologação, o trace do fluxo principal é encontrado e a busca pelas iscas volta vazia.
 - Memória e tempo de subida medidos antes e depois, dentro do limite do container.
+
+## Painéis, SLO e alertas
+
+Genéricos e como código em `.template/addons/observability-platform/`, com o passo a passo para projeto novo e existente. Vão para o repositório da plataforma, não para o do app.

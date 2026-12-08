@@ -1,0 +1,40 @@
+# Acrescente ao config do OpenTelemetry Collector (contrib).
+processors:
+  # identificação vira rótulo das métricas, com o mesmo nome em todo projeto
+  transform/rotulos:
+    error_mode: ignore
+    metric_statements:
+      - set(datapoint.attributes["service_name"], resource.attributes["service.name"]) where resource.attributes["service.name"] != nil
+      - set(datapoint.attributes["service_namespace"], resource.attributes["service.namespace"]) where resource.attributes["service.namespace"] != nil
+      - set(datapoint.attributes["service_version"], resource.attributes["service.version"]) where resource.attributes["service.version"] != nil
+      - set(datapoint.attributes["deployment_environment_name"], resource.attributes["deployment.environment.name"]) where resource.attributes["deployment.environment.name"] != nil
+      - set(datapoint.attributes["customer_id"], resource.attributes["customer.id"]) where resource.attributes["customer.id"] != nil
+      - set(datapoint.attributes["db_system_name"], datapoint.attributes["db.system.name"]) where datapoint.attributes["db.system.name"] != nil
+      - delete_key(datapoint.attributes, "db.system.name")
+  # só o que fala com dependência: banco, Redis e e-mail
+  filter/dependencias:
+    error_mode: ignore
+    traces:
+      span:
+        - attributes["db.system.name"] == nil and name != "smtp.send"
+connectors:
+  # duração e falhas por dependência, a partir dos spans
+  span_metrics:
+    namespace: dependencias
+    metrics_flush_interval: 30s
+    histogram:
+      unit: s
+      explicit:
+        buckets: [5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 500ms, 1s, 2500ms, 5s, 10s]
+    dimensions:
+      - name: db.system.name
+service:
+  pipelines:
+    traces/dependencias:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/privacidade, filter/dependencias]
+      exporters: [span_metrics]
+    metrics/dependencias:
+      receivers: [span_metrics]
+      processors: [transform/rotulos, batch]
+      exporters: [prometheusremotewrite]

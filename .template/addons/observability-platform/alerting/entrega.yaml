@@ -1,0 +1,24 @@
+# Contato e política de notificação. A árvore de políticas inteira mora aqui.
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: dono
+    receivers:
+      - uid: dono-email
+        type: email
+        settings:
+          addresses: $ALERT_EMAIL
+          singleEmail: true
+policies:
+  - orgId: 1
+    receiver: dono
+    group_by: [grafana_folder, alertname, deployment_environment_name]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 24h
+    routes:
+      # página: há impacto agora; repete até alguém agir
+      - receiver: dono
+        object_matchers:
+          - [severity, "=", pagina]
+        repeat_interval: 4h

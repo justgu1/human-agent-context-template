@@ -104,8 +104,8 @@ for (const path of ["README.md", "docs/README.md", "docs/index.html", "docs/modu
   rmSync(join(root, path), { recursive: true, force: true });
 }
 // o módulo de exemplo do template dá lugar ao do projeto
-rmSync(join(root, ".specs", "modules", "template"), { recursive: true, force: true });
-rmSync(join(root, ".specs", "work-items", "TEMPLATE-001.md"), { force: true });
+rmSync(join(root, "docs", "specs", "modules", "template"), { recursive: true, force: true });
+rmSync(join(root, "docs", "specs", "work-items", "TEMPLATE-001.md"), { force: true });
 copyProfile(join(profilesDir, profile), root);
 console.log(`init: arquivos do perfil ${profile} gerados para ${vars.package}`);
 
@@ -128,6 +128,6 @@ console.log(`
 Pronto. Próximos passos:
   1. ${pm} run dev          # desenvolver
   2. ${pm} run quality      # formato, lint, tipos, testes e build
-  3. Preencher .specs/CONTEXT.md e .specs/INDEX.md com o que o projeto é
+  3. Preencher docs/specs/CONTEXT.md e docs/specs/INDEX.md com o que o projeto é
   4. Abrir o primeiro ticket e seguir docs/workflow.md
 `);

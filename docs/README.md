@@ -21,7 +21,7 @@ The goal is understanding, not implementation.
 Documentation must be derived from:
 
 ```text
-.specs/
+docs/specs/
 
 Specifications remain the authoritative source.
 
@@ -58,4 +58,4 @@ Avoid:
 
 Source code duplication
 Internal implementation details
-Technical contracts copied from .specs
+Technical contracts copied from docs/specs

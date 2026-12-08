@@ -4,8 +4,8 @@ init:
 - new project from this template: node init.mjs, see docs/init.md
 
 load:
-- .specs/INDEX.md
-- .specs/CONTEXT.md
+- docs/specs/INDEX.md
+- docs/specs/CONTEXT.md
 
 workflow:
 - load-spec

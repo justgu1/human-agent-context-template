@@ -28,8 +28,8 @@ Every piece of information should have one authoritative location.
 
 | Information | Source |
 |-------------|---------|
-| Architecture | `.specs/CONTEXT.md` |
-| Modules | `.specs/INDEX.md` |
+| Architecture | `docs/specs/CONTEXT.md` |
+| Modules | `docs/specs/INDEX.md` |
 | Module behavior | `spec.md` |
 | Business contracts | `contracts/*` |
 | Constraints | `rules.md` |
@@ -48,25 +48,22 @@ Every piece of information should have one authoritative location.
 ├── CHANGELOG.md
 ├── README.md
 │
-├── .specs
-│   ├── INDEX.md
-│   ├── CONTEXT.md
-│   ├── SKILLS.md
-│   │
-│   ├── work-items
-│   │
-│   └── [module]
-│       ├── spec.md
-│       ├── rules.md
-│       ├── checklists.md
-│       └── contracts
-│           ├── domain.md
-│           ├── api.md
-│           └── events.md
-│
 └── docs
     ├── index.html
-    └── modules
+    ├── modules
+    └── specs
+        ├── INDEX.md
+        ├── CONTEXT.md
+        ├── SKILLS.md
+        ├── work-items
+        └── [module]
+            ├── spec.md
+            ├── rules.md
+            ├── checklists.md
+            └── contracts
+                ├── domain.md
+                ├── api.md
+                └── events.md
 ```
 
 ---
@@ -132,9 +129,9 @@ Work items are the only artifacts that move through implementation stages.
 
 ## Documentation
 
-Documentation inside `/docs` is intended for humans.
+Documentation inside `/docs` is intended for humans, except `docs/specs/`.
 
-Documentation inside `.specs` is intended for implementation and decision-making.
+Documentation inside `docs/specs` is intended for implementation and decision-making.
 
 Both must remain synchronized.
 

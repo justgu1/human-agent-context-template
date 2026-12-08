@@ -4,4 +4,4 @@
 
 | module | version | path |
 |----------|----------|----------|
-| {{name}} | 0.0.0 | .specs/modules/{{name}} |
+| template | 0.0.1 | docs/specs/template |

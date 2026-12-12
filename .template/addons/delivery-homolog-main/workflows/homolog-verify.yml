@@ -1,0 +1,83 @@
+# AJUSTE ao copiar: nome do app e das imagens (backend frontend api), URLs de homologação e produção, rotas do smoke e dos k6.
+# Ver README do addon.
+name: Homolog verify
+
+# Verificação pós-deploy: espera a homologação rodar o commit publicado, roda o k6 de leitura e o fluxo
+# completo (carrinho até o pedido confirmado, com Mercado Pago e Melhor Envio em sandbox) contra ela.
+# Grava o resultado como status `homolog-verify` no commit; a promoção exige esse status verde.
+on:
+  push:
+    branches: [homolog]
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Perfil da leitura: ci ou stress"
+        default: ci
+
+concurrency:
+  group: homolog-verify
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  statuses: write
+
+env:
+  HOMOLOG_URL: https://homolog.exemplo.com
+  API_HOMOLOG_URL: https://api.homolog.exemplo.com
+  EXPECTED_COMMIT: ${{ github.sha }}
+  LOAD_TEST_TOKEN: ${{ secrets.LOAD_TEST_TOKEN }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Marca como pendente
+        run: gh api "repos/${{ github.repository }}/statuses/$EXPECTED_COMMIT" -f state=pending -f context=homolog-verify -f description="esperando o build e a homologação"
+      - uses: actions/checkout@v4
+      - name: Esperar o build publicar e a homologação rodar o commit
+        run: |
+          for i in $(seq 1 120); do
+            build=$(gh run list --workflow deploy.yml --branch homolog --commit "$EXPECTED_COMMIT" --json status,conclusion -q '.[0]|"\(.status) \(.conclusion)"')
+            case "$build" in
+              "completed failure"|"completed cancelled") echo "o build não passou ($build): nada a verificar"; exit 1;;
+            esac
+            front=$(curl -fsS "$HOMOLOG_URL/version" 2>/dev/null | jq -r .commit 2>/dev/null || true)
+            api=$(curl -fsS "$API_HOMOLOG_URL/version" 2>/dev/null | jq -r .commit 2>/dev/null || true)
+            echo "tentativa $i (build: $build): frontend=$front api=$api"
+            [ "$front" = "$EXPECTED_COMMIT" ] && [ "$api" = "$EXPECTED_COMMIT" ] && exit 0
+            sleep 15
+          done
+          echo "a homologação não chegou ao commit $EXPECTED_COMMIT"; exit 1
+      - name: Achar as chaves públicas no site
+        run: |
+          html=$(curl -fsS "$HOMOLOG_URL/checkout")
+          pk=$(grep -o 'pk_[0-9a-f]\{20,\}' <<<"$html" | head -1)
+          mp=$(grep -o 'TEST-[0-9a-f-]\{20,\}' <<<"$html" | head -1)
+          [ -n "$pk" ] && [ -n "$mp" ] || { echo "não achei as chaves públicas no site"; exit 1; }
+          echo "PUBLISHABLE_KEY=$pk" >> "$GITHUB_ENV"
+          echo "MP_PUBLIC_KEY=$mp" >> "$GITHUB_ENV"
+      - name: Carga de leitura (k6)
+        run: |
+          docker run --rm --network host -v "$PWD/loadtest/k6:/scripts:ro" \
+            -e FRONT_URL="$HOMOLOG_URL" -e PUBLISHABLE_KEY="$PUBLISHABLE_KEY" \
+            -e PROFILE="${{ inputs.profile || 'ci' }}" -e LOAD_TEST_TOKEN="$LOAD_TEST_TOKEN" \
+            grafana/k6:2.4.0 run /scripts/navegacao.js
+      - name: Fluxo completo até o pedido confirmado (k6)
+        run: |
+          docker run --rm --network host -v "$PWD/loadtest/k6:/scripts:ro" \
+            -e FRONT_URL="$HOMOLOG_URL" -e API_URL="$HOMOLOG_URL" \
+            -e PUBLISHABLE_KEY="$PUBLISHABLE_KEY" -e MP_PUBLIC_KEY="$MP_PUBLIC_KEY" \
+            -e REAL_GATEWAYS=yes -e LOAD_PRODUCT_HANDLE=produto-de-carga \
+            -e PROFILE=smoke -e USERS=20 -e PAY_RATE=1 -e P99_MS=15000 \
+            -e I_UNDERSTAND_THIS_CREATES_ORDERS=yes -e LOAD_TEST_TOKEN="$LOAD_TEST_TOKEN" \
+            grafana/k6:2.4.0 run /scripts/load.js
+      - name: Registra o resultado
+        if: always()
+        run: |
+          state=failure; desc="verificação de homologação falhou"
+          [ "${{ job.status }}" = "success" ] && { state=success; desc="homologação verificada: leitura e pedido completo passaram"; }
+          gh api "repos/${{ github.repository }}/statuses/$EXPECTED_COMMIT" -f state=$state -f context=homolog-verify -f description="$desc"

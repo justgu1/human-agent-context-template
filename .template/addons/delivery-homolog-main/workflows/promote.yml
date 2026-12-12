@@ -1,0 +1,119 @@
+# AJUSTE ao copiar: nome do app e das imagens (backend frontend api), URLs de homologação e produção, rotas do smoke e dos k6.
+# Ver README do addon.
+name: Promote to production
+
+# Roda quando `homolog` é mergeada em `main` (merge commit; o commit testado é o segundo pai).
+# Não constrói nada: grava em k8s/prod o digest das imagens que passaram em homologação.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit testado em homologação a promover"
+        required: true
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+  packages: read
+
+env:
+  REGISTRY: ghcr.io/justgu1
+  PROD_URL: https://exemplo.com
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Achar o commit testado
+        id: tested
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tested="${{ inputs.sha }}"
+            [[ "$tested" =~ ^[0-9a-f]{40}$ ]] || { echo "sha inválido: $tested"; exit 1; }
+          else
+            if [ "$(git rev-list --parents -n1 HEAD | wc -w)" -ne 3 ]; then
+              echo "não é merge commit: nada a promover"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+            fi
+            tested=$(git rev-parse HEAD^2)
+          fi
+          runs=$(gh run list --workflow deploy.yml --branch homolog --commit "$tested" --json conclusion -q 'length')
+          if [ "$runs" = "0" ]; then
+            echo "o commit $tested não passou por homologação: nada a promover"; echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          echo "sha=$tested" >> "$GITHUB_OUTPUT"
+
+      - name: Exigir build e verificação de homologação verdes no commit testado
+        if: steps.tested.outputs.skip == 'false'
+        run: |
+          ok=$(gh run list --workflow deploy.yml --branch homolog --commit "${{ steps.tested.outputs.sha }}" --status success --json conclusion -q 'length')
+          [ "$ok" != "0" ] || { echo "build não está verde em ${{ steps.tested.outputs.sha }}"; exit 1; }
+          state=$(gh api "repos/${{ github.repository }}/commits/${{ steps.tested.outputs.sha }}/statuses" -q '[.[]|select(.context=="homolog-verify")][0].state')
+          [ "$state" = "success" ] || { echo "homolog-verify não está verde em ${{ steps.tested.outputs.sha }}: ${state:-sem status}"; exit 1; }
+
+      - name: Resolver os digests das imagens testadas
+        if: steps.tested.outputs.skip == 'false'
+        id: digest
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for c in backend frontend api; do
+            d=$(docker buildx imagetools inspect "$REGISTRY/meuapp-$c:sha-${{ steps.tested.outputs.sha }}" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$d" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "digest inválido para $c: $d"; exit 1; }
+            echo "$c=$d" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Gravar os digests em k8s/prod
+        if: steps.tested.outputs.skip == 'false'
+        id: pin
+        run: |
+          changed=false
+          for c in backend frontend api; do
+            case $c in backend) d="${{ steps.digest.outputs.backend }}";; frontend) d="${{ steps.digest.outputs.frontend }}";; api) d="${{ steps.digest.outputs.api }}";; esac
+            sed -i -E "/name: ghcr.io\/justgu1\/meuapp-$c\$/{n;s|digest: .*|digest: $d|}" k8s/prod/kustomization.yaml
+          done
+          if git diff --quiet; then echo "produção já roda esses digests"; echo "changed=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "promote: ${{ steps.tested.outputs.sha }} para produção"
+          git push origin HEAD:main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke em produção
+        if: steps.pin.outputs.changed == 'true'
+        run: |
+          want="${{ steps.tested.outputs.sha }}"
+          for i in $(seq 1 60); do
+            got=$(curl -fsS "$PROD_URL/version" 2>/dev/null | jq -r .commit || true)
+            echo "tentativa $i: $got"
+            [ "$got" = "$want" ] && break
+            sleep 15
+          done
+          [ "$got" = "$want" ] || { echo "produção não chegou ao commit $want"; exit 1; }
+          for path in / /drop /robots.txt; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -L "$PROD_URL$path")
+            echo "$path -> $code"; [ "$code" = "200" ] || exit 1
+          done
+
+      - name: Reverter a promoção se o smoke falhar
+        if: failure() && steps.pin.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git pull --rebase origin main
+          git revert --no-edit "${{ steps.pin.outputs.commit }}"
+          git push origin HEAD:main
+          echo "::error::smoke falhou; promoção revertida, produção volta aos digests anteriores"

@@ -1,0 +1,53 @@
+name: Limpeza do Actions
+
+# Mantém só os 2 mais recentes de main e de homolog (o último e o penúltimo, para rollback)
+# e apaga o resto: artefatos e caches de outros ramos e de PRs, e os mais antigos desses dois.
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+    inputs:
+      simular:
+        description: "Só listar o que seria apagado"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  limpar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Artefatos
+        run: |
+          ids=$(gh api --paginate "repos/$GH_REPO/actions/artifacts?per_page=100" --jq '.artifacts[]|select(.expired==false)' |
+            jq -rs 'group_by(.workflow_run.head_branch)
+              | map(sort_by(.created_at) | reverse | to_entries
+                    | map(select(.key >= 2 or (.value.workflow_run.head_branch | IN("main","homolog") | not)) | .value.id))
+              | flatten | .[]')
+          echo "artefatos a apagar: $(echo "$ids" | grep -c . || true)"
+          for id in $ids; do
+            [ "${{ inputs.simular }}" = "true" ] && { echo "simulação: artefato $id"; continue; }
+            gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id" >/dev/null || true
+          done
+
+      - name: Caches
+        run: |
+          ids=$(gh api --paginate "repos/$GH_REPO/actions/caches?per_page=100" --jq '.actions_caches[]' |
+            jq -rs 'map(. + {grupo: (.key | sub("[-:][0-9a-f]{20,}$"; ""))})
+              | group_by([.ref, .grupo])
+              | map(sort_by(.created_at) | reverse | to_entries
+                    | map(select(.key >= 2 or (.value.ref | IN("refs/heads/main","refs/heads/homolog") | not)) | .value.id))
+              | flatten | .[]')
+          echo "caches a apagar: $(echo "$ids" | grep -c . || true)"
+          for id in $ids; do
+            [ "${{ inputs.simular }}" = "true" ] && { echo "simulação: cache $id"; continue; }
+            gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" >/dev/null || true
+          done

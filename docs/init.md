@@ -16,7 +16,7 @@ Perfis (`.template/profiles/`):
 |---|---|
 | `lib-ts` | Biblioteca TypeScript: Vite em modo biblioteca, Vitest (happy-dom), ESLint, Prettier, CI e publicação por tag no npm |
 
-Antes do `init`, quem for fazer um app copia de `.template/addons/` o que precisar (hoje: [observabilidade](observability.md) e teste de carga `loadtest-k6`); o `init` apaga a pasta.
+Antes do `init`, quem for fazer um app copia de `.template/addons/` o que precisar (hoje: [observabilidade](observability.md), teste de carga `loadtest-k6` e entrega `delivery-homolog-main`); o `init` apaga a pasta.
 
 Previsto: perfil de aplicação com manifestos Kubernetes, promoção homologação/produção e testes ponta a ponta.
 

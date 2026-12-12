@@ -1,0 +1,9 @@
+# Passo do workflow de verificação pós-deploy (push em `homolog`). Cole depois do e2e e antes do passo que grava o status.
+# O k6 bate na homologação de verdade: a mesma imagem e os mesmos serviços (banco, cache, sandboxes) que a produção usará.
+      - name: Carga (k6) contra a homologação
+        run: |
+          docker run --rm -v "$PWD/k6:/scripts:ro" \
+            -e BASE_URL="$HOMOLOG_URL" -e CONTATO=nao \
+            -e CF_ACCESS_CLIENT_ID -e CF_ACCESS_CLIENT_SECRET \
+            grafana/k6:2.4.0 run /scripts/load.js
+# O resultado entra no status `homolog-verify` do commit, que a promoção (main) exige verde.

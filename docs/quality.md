@@ -11,4 +11,5 @@ O mesmo nível para todo projeto; as ferramentas mudam por stack.
 - **Formatado desde o `init`:** o projeto nasce formatado, para a primeira checagem passar.
 - **Dependências:** lockfile versionado e instalação com lockfile congelado no CI.
 - **Apps acrescentam:** testes ponta a ponta, acessibilidade e um smoke depois de cada deploy.
+- **Teste de carga é padrão:** todo app roda k6 na pipeline, contra a imagem testada, e o job barra a publicação (erros < 1 %, P95 dentro da meta). O ponto de quebra se mede com o perfil `stress` em homologação, nunca se supõe. Base em `.template/addons/loadtest-k6/`.
 - **Bibliotecas acrescentam:** declarações de tipo no pacote, mapa `exports` e publicação por tag, com proveniência.

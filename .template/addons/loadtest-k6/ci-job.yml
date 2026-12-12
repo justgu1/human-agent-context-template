@@ -1,0 +1,19 @@
+# Cole em .github/workflows/ci.yml. Ajuste a subida do app (imagem, banco, cache) e a porta.
+# O job roda contra a mesma imagem testada e reprova o CI se erros ou latência passarem dos limites do perfil `ci`.
+  carga:
+    needs: image   # o job que constrói a imagem
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sobe o app
+        run: |
+          docker compose up -d --build
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://127.0.0.1:8080/ready
+      - name: Carga
+        run: |
+          docker run --rm --network host -v "$PWD/k6:/scripts:ro" \
+            -e BASE_URL=http://127.0.0.1:8080 grafana/k6:2.4.0 run /scripts/load.js
+      - name: Logs do app
+        if: failure()
+        run: docker compose logs
+# Inclua `carga` em `needs` do job que publica.

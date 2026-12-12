@@ -7,7 +7,7 @@ Padrão em todo projeto: o k6 roda na pipeline contra a homologação (depois de
 1. Copie `k6/` para a raiz do projeto e `homolog-verify-job.yml` para o workflow de verificação pós-deploy (`homolog-verify.yml`, disparado pelo push em `homolog`, depois de esperar `/version` igual ao commit).
 2. Em `k6/load.js` troque `ROTAS` pelas rotas reais e acrescente as escritas (POST) do app.
 3. O k6 bate na **homologação real**, não numa stack efêmera: as instâncias de teste (banco, cache, sandboxes de pagamento e frete) já estão conectadas e o resultado vale para a produção. Fluxo de crítico (ex.: checkout até o pedido confirmado) entra como segundo cenário, com dados de teste que a própria homologação apaga (job de limpeza só lá).
-4. Se o app limita requisições por IP, a homologação precisa de limite ampliado (ex.: `RATE_LIMIT_SCALE` só nela); a Cloudflare sobrescreve `cf-connecting-ip`, então todo o tráfego sai de um IP.
+4. Se o app limita requisições por IP, a homologação precisa de limite ampliado (ex.: `RATE_LIMIT_SCALE` só nela); atrás da Cloudflare o k6 não pode enviar `cf-connecting-ip` (403, erro 1000), então todo o tráfego sai de um IP; só envie o cabeçalho em stack local (`SEND_IP=sim`).
 5. Fixe a versão do k6 (`grafana/k6:<versão>`).
 
 ## Perfis
